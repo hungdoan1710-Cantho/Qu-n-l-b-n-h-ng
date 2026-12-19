@@ -11,8 +11,9 @@
     :root { --bg:#f4f6f9; --card:#fff; --primary:#1d4ed8; --text:#0f172a; --muted:#64748b; --ok:#15803d; --err:#b91c1c; --warn:#b45309; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
     body { margin:0; background:var(--bg); color:var(--text); padding-bottom:76px; }
-    header { background:var(--primary); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:10; }
+    header { background:var(--primary); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:10; display:flex; justify-content:space-between; align-items:center; }
     header h1 { margin:0; font-size:18px; }
+    header span { font-size:11px; opacity:0.85; }
     .container { padding:12px; max-width:720px; margin:0 auto; }
     .card { background:var(--card); border-radius:12px; padding:12px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
     .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
@@ -38,7 +39,10 @@
   </style>
 </head>
 <body>
-  <header><h1>Quản lý bán hàng (Android)</h1></header>
+  <header>
+    <h1>Quản lý bán hàng</h1>
+    <span>v4</span>
+  </header>
   <div class="container">
     <!-- TAB 1: BÁN HÀNG -->
     <section id="tab-pos">
@@ -113,6 +117,10 @@
         </div>
         <textarea id="backup-box" rows="5" style="margin-top:8px;" placeholder="Dự phòng: dán JSON để khôi phục hoặc xem nội dung xuất..."></textarea>
       </div>
+      <div class="card">
+        <strong>Bảo trì nếu ứng dụng bị đứng</strong>
+        <button class="err" style="margin-top:8px;" onclick="resetAppCache()">Xóa cache &amp; tải lại bản mới</button>
+      </div>
     </section>
   </div>
 
@@ -125,23 +133,31 @@
 
   <script>
     const KEY = 'pos_android_db_v1';
-    let db = JSON.parse(localStorage.getItem(KEY) || 'null') || {
-      products: [
-        { id: '1', name: 'Sản phẩm mẫu A', sku: 'A01', cost: 20000, price: 35000, stock: 20 }
-      ],
-      orders: []
-    };
+    let db = { products: [], orders: [] };
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (raw && Array.isArray(raw.products) && Array.isArray(raw.orders)) {
+        db = raw;
+      } else {
+        db.products = [{ id: '1', name: 'Sản phẩm mẫu A', sku: 'A01', cost: 20000, price: 35000, stock: 20 }];
+      }
+    } catch (e) {
+      db.products = [{ id: '1', name: 'Sản phẩm mẫu A', sku: 'A01', cost: 20000, price: 35000, stock: 20 }];
+    }
     let cart = [];
 
     const fmt = n => Number(n || 0).toLocaleString('vi-VN') + ' đ';
-    const saveDb = () => { localStorage.setItem(KEY, JSON.stringify(db)); renderAll(); };
+    const saveDb = () => {
+      try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
+      renderAll();
+    };
     const setStatus = (msg) => { const el = document.getElementById('backup-status'); if (el) el.textContent = msg; };
 
     function switchTab(name, btn) {
       ['pos','products','orders','report'].forEach(t => document.getElementById('tab-' + t).classList.add('hidden'));
       document.getElementById('tab-' + name).classList.remove('hidden');
       document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      if (btn) btn.classList.add('active');
       renderAll();
     }
 
@@ -171,7 +187,7 @@
     function deleteProduct(id) {
       const p = db.products.find(x => x.id === id);
       if (!p) return;
-      if (!confirm(`Xóa sản phẩm "${p.name}" khỏi kho?`)) return;
+      if (!confirm('Xóa sản phẩm "' + p.name + '" khỏi kho?')) return;
       db.products = db.products.filter(x => x.id !== id);
       cart = cart.filter(x => x.id !== id);
       if (document.getElementById('p-edit-id').value === id) resetProductForm();
@@ -193,7 +209,7 @@
       } else {
         const existing = db.products.find(p => p.name.toLowerCase() === name.toLowerCase() || (sku && p.sku === sku));
         if (existing) {
-          if (!confirm(`Sản phẩm "${existing.name}" đã tồn tại. Bạn có muốn ghi đè thông tin?`)) return;
+          if (!confirm('Sản phẩm "' + existing.name + '" đã tồn tại. Bạn có muốn ghi đè thông tin?')) return;
           Object.assign(existing, { name, sku, cost, price, stock });
         } else {
           db.products.push({ id: String(Date.now()), name, sku, cost, price, stock });
@@ -249,9 +265,9 @@
     function cancelOrder(orderId) {
       const order = db.orders.find(o => o.id === orderId);
       if (!order || order.status === 'cancelled') return;
-      if (!confirm(`Hủy đơn ${order.id} (${fmt(order.total)}) và hoàn lại tồn kho?`)) return;
+      if (!confirm('Hủy đơn ' + order.id + ' (' + fmt(order.total) + ') và hoàn lại tồn kho?')) return;
 
-      for (const item of order.items) {
+      for (const item of (order.items || [])) {
         const p = db.products.find(x => x.id === item.id);
         if (p) p.stock += item.qty;
       }
@@ -301,7 +317,7 @@
         <div class="row" style="align-items:flex-start;">
           <div class="${isCancelled ? 'cancelled' : ''}">
             <strong>${o.id}</strong> ${isCancelled ? '<span class="badge err">Đã hủy</span>' : ''}
-            <div class="muted">${o.time} · ${o.items.map(i => i.name + ' x' + i.qty).join(', ')}</div>
+            <div class="muted">${o.time} · ${(o.items || []).map(i => i.name + ' x' + i.qty).join(', ')}</div>
             ${isCancelled ? `<div class="muted">Hủy lúc: ${o.cancelledAt || '-'}</div>` : `<div class="actions"><button class="warn sm" onclick="cancelOrder('${o.id}')">Hủy đơn</button></div>`}
           </div>
           <strong class="${isCancelled ? 'cancelled' : ''}">${fmt(o.total)}</strong>
@@ -309,8 +325,8 @@
       }).join('') || '<div class="muted">Chưa có đơn hàng.</div>';
 
       const activeOrders = db.orders.filter(o => o.status !== 'cancelled');
-      const rev = activeOrders.reduce((s, o) => s + o.total, 0);
-      const profit = activeOrders.reduce((s, o) => s + o.profit, 0);
+      const rev = activeOrders.reduce((s, o) => s + (o.total || 0), 0);
+      const profit = activeOrders.reduce((s, o) => s + (o.profit || 0), 0);
       document.getElementById('r-rev').textContent = fmt(rev);
       document.getElementById('r-profit').textContent = fmt(profit);
       renderCart();
@@ -318,7 +334,7 @@
 
     function csvCell(val) {
       const s = String(val ?? '');
-      return `"${s.replace(/"/g, '""')}"`;
+      return '"' + s.replace(/"/g, '""') + '"';
     }
 
     function downloadFile(filename, content, mime) {
@@ -340,13 +356,12 @@
         o.id,
         o.time,
         o.status === 'cancelled' ? 'Đã hủy' : 'Hoàn tất',
-        o.items.map(i => `${i.name} x${i.qty}`).join(' | '),
+        (o.items || []).map(i => i.name + ' x' + i.qty).join(' | '),
         o.total,
         o.profit
       ].map(csvCell).join(sep));
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadFile(`pos-don-hang-${stamp}.csv`, '﻿' + [header, ...rows].join('
-'), 'text/csv;charset=utf-8;');
+      downloadFile('pos-don-hang-' + stamp + '.csv', '﻿' + [header, ...rows].join('\r\n'), 'text/csv;charset=utf-8;');
     }
 
     function exportProductsCSV() {
@@ -360,14 +375,13 @@
         p.stock
       ].map(csvCell).join(sep));
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadFile(`pos-ton-kho-${stamp}.csv`, '﻿' + [header, ...rows].join('
-'), 'text/csv;charset=utf-8;');
+      downloadFile('pos-ton-kho-' + stamp + '.csv', '﻿' + [header, ...rows].join('\r\n'), 'text/csv;charset=utf-8;');
     }
 
     function buildBackupPayload() {
       return {
         app: 'pos_mini_android',
-        version: 2,
+        version: 4,
         exportedAt: new Date().toISOString(),
         products: db.products,
         orders: db.orders
@@ -376,11 +390,11 @@
 
     function downloadBackup() {
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const filename = `pos-backup-${stamp}.json`;
+      const filename = 'pos-backup-' + stamp + '.json';
       const jsonStr = JSON.stringify(buildBackupPayload(), null, 2);
       downloadFile(filename, jsonStr, 'application/json;charset=utf-8');
       document.getElementById('backup-box').value = jsonStr;
-      setStatus(`Đã tải ${filename}`);
+      setStatus('Đã tải ' + filename);
     }
 
     function triggerImportFile() {
@@ -394,14 +408,14 @@
         alert('File hoặc JSON không đúng cấu trúc (thiếu products/orders).');
         return;
       }
-      const ok = confirm(`Khôi phục ${parsed.products.length} sản phẩm và ${parsed.orders.length} đơn hàng từ ${sourceLabel}? Dữ liệu hiện tại sẽ bị ghi đè.`);
+      const ok = confirm('Khôi phục ' + parsed.products.length + ' sản phẩm và ' + parsed.orders.length + ' đơn hàng từ ' + sourceLabel + '? Dữ liệu hiện tại sẽ bị ghi đè.');
       if (!ok) return;
 
       db = { products: parsed.products, orders: parsed.orders };
       cart = [];
       resetProductForm();
       saveDb();
-      setStatus(`Đã khôi phục từ ${sourceLabel}.`);
+      setStatus('Đã khôi phục từ ' + sourceLabel + '.');
       alert('Đã khôi phục dữ liệu.');
     }
 
@@ -439,11 +453,24 @@
       }
     }
 
+    async function resetAppCache() {
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const r of regs) await r.unregister();
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        for (const k of keys) await caches.delete(k);
+      }
+      alert('Đã xóa cache. Trang sẽ tải lại ngay.');
+      location.reload();
+    }
+
     renderAll();
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch((err) => {
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch((err) => {
           console.error('Đăng ký Service Worker thất bại:', err);
         });
       });
