@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pos-mini-android-v1';
+const CACHE_NAME = 'pos-mini-android-v2';
 const CORE_ASSETS = [
   './',
   './pos_android.html',

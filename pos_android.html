@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#1d4ed8" />
   <meta name="mobile-web-app-capable" content="yes" />
   <style>
-    :root { --bg:#f4f6f9; --card:#fff; --primary:#1d4ed8; --text:#0f172a; --muted:#64748b; --ok:#15803d; --err:#b91c1c; }
+    :root { --bg:#f4f6f9; --card:#fff; --primary:#1d4ed8; --text:#0f172a; --muted:#64748b; --ok:#15803d; --err:#b91c1c; --warn:#b45309; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
     body { margin:0; background:var(--bg); color:var(--text); padding-bottom:76px; }
     header { background:var(--primary); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:10; }
@@ -21,8 +21,11 @@
     button.sec { background:#e2e8f0; color:var(--text); }
     button.ok { background:var(--ok); }
     button.err { background:var(--err); }
+    button.warn { background:var(--warn); }
+    button.sm { padding:6px 10px; font-size:12px; width:auto; border-radius:6px; }
     .row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #f1f5f9; }
     .row:last-child { border-bottom:none; }
+    .actions { display:flex; gap:6px; margin-top:6px; }
     .muted { color:var(--muted); font-size:12px; }
     .stat { font-size:20px; font-weight:700; color:var(--primary); }
     .nav { position:fixed; bottom:0; left:0; right:0; background:#fff; border-top:1px solid #e2e8f0; display:grid; grid-template-columns:repeat(4,1fr); }
@@ -30,6 +33,8 @@
     .nav button.active { color:var(--primary); border-top:2px solid var(--primary); }
     .hidden { display:none; }
     .badge { background:#eff6ff; color:var(--primary); padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+    .badge.err { background:#fef2f2; color:var(--err); }
+    .cancelled { opacity:0.6; text-decoration:line-through; }
   </style>
 </head>
 <body>
@@ -59,15 +64,17 @@
     <!-- TAB 2: KHO HÀNG -->
     <section id="tab-products" class="hidden">
       <div class="card">
-        <strong>Thêm / cập nhật sản phẩm</strong>
+        <strong id="p-form-title">Thêm sản phẩm mới</strong>
+        <input id="p-edit-id" type="hidden" />
         <div class="grid" style="margin-top:8px;">
           <input id="p-name" placeholder="Tên sản phẩm" />
           <input id="p-sku" placeholder="Mã SKU (tùy chọn)" />
           <input id="p-cost" type="number" placeholder="Giá vốn (đ)" />
           <input id="p-price" type="number" placeholder="Giá bán (đ)" />
           <input id="p-stock" type="number" placeholder="Tồn kho" />
-          <button onclick="saveProduct()">Lưu sản phẩm</button>
+          <button id="p-save-btn" onclick="saveProduct()">Lưu sản phẩm</button>
         </div>
+        <button id="p-cancel-edit" class="sec hidden" style="margin-top:8px;" onclick="resetProductForm()">Hủy sửa</button>
       </div>
       <div class="card"><strong>Danh sách tồn kho</strong><div id="product-list"></div></div>
     </section>
@@ -80,8 +87,16 @@
     <!-- TAB 4: BÁO CÁO & SAO LƯU -->
     <section id="tab-report" class="hidden">
       <div class="grid">
-        <div class="card"><div class="muted">Doanh thu</div><div class="stat" id="r-rev">0 đ</div></div>
+        <div class="card"><div class="muted">Doanh thu (đơn hợp lệ)</div><div class="stat" id="r-rev">0 đ</div></div>
         <div class="card"><div class="muted">Lợi nhuận gộp</div><div class="stat" id="r-profit">0 đ</div></div>
+      </div>
+      <div class="card">
+        <strong>Xuất báo cáo Excel (CSV)</strong>
+        <div class="grid" style="margin-top:8px;">
+          <button onclick="exportOrdersCSV()">Xuất CSV đơn hàng</button>
+          <button class="sec" onclick="exportProductsCSV()">Xuất CSV tồn kho</button>
+        </div>
+        <div class="muted" style="margin-top:6px;">Dùng mã hóa UTF-8 có BOM và dấu chấm phẩy (;) để mở tiếng Việt chuẩn trên Excel.</div>
       </div>
       <div class="card">
         <strong>Sao lưu / Khôi phục dữ liệu (File .json)</strong>
@@ -130,17 +145,61 @@
       renderAll();
     }
 
+    function resetProductForm() {
+      document.getElementById('p-edit-id').value = '';
+      ['p-name','p-sku','p-cost','p-price','p-stock'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('p-form-title').textContent = 'Thêm sản phẩm mới';
+      document.getElementById('p-save-btn').textContent = 'Lưu sản phẩm';
+      document.getElementById('p-cancel-edit').classList.add('hidden');
+    }
+
+    function editProduct(id) {
+      const p = db.products.find(x => x.id === id);
+      if (!p) return;
+      document.getElementById('p-edit-id').value = p.id;
+      document.getElementById('p-name').value = p.name;
+      document.getElementById('p-sku').value = p.sku || '';
+      document.getElementById('p-cost').value = p.cost;
+      document.getElementById('p-price').value = p.price;
+      document.getElementById('p-stock').value = p.stock;
+      document.getElementById('p-form-title').textContent = 'Sửa sản phẩm: ' + p.name;
+      document.getElementById('p-save-btn').textContent = 'Cập nhật';
+      document.getElementById('p-cancel-edit').classList.remove('hidden');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function deleteProduct(id) {
+      const p = db.products.find(x => x.id === id);
+      if (!p) return;
+      if (!confirm(`Xóa sản phẩm "${p.name}" khỏi kho?`)) return;
+      db.products = db.products.filter(x => x.id !== id);
+      cart = cart.filter(x => x.id !== id);
+      if (document.getElementById('p-edit-id').value === id) resetProductForm();
+      saveDb();
+    }
+
     function saveProduct() {
+      const editId = document.getElementById('p-edit-id').value;
       const name = document.getElementById('p-name').value.trim();
       const sku = document.getElementById('p-sku').value.trim();
       const cost = +document.getElementById('p-cost').value || 0;
       const price = +document.getElementById('p-price').value || 0;
       const stock = +document.getElementById('p-stock').value || 0;
       if (!name || price <= 0) return alert('Nhập tên và giá bán hợp lệ.');
-      const existing = db.products.find(p => p.name.toLowerCase() === name.toLowerCase() || (sku && p.sku === sku));
-      if (existing) Object.assign(existing, { name, sku, cost, price, stock });
-      else db.products.push({ id: String(Date.now()), name, sku, cost, price, stock });
-      ['p-name','p-sku','p-cost','p-price','p-stock'].forEach(id => document.getElementById(id).value = '');
+
+      if (editId) {
+        const target = db.products.find(p => p.id === editId);
+        if (target) Object.assign(target, { name, sku, cost, price, stock });
+      } else {
+        const existing = db.products.find(p => p.name.toLowerCase() === name.toLowerCase() || (sku && p.sku === sku));
+        if (existing) {
+          if (!confirm(`Sản phẩm "${existing.name}" đã tồn tại. Bạn có muốn ghi đè thông tin?`)) return;
+          Object.assign(existing, { name, sku, cost, price, stock });
+        } else {
+          db.products.push({ id: String(Date.now()), name, sku, cost, price, stock });
+        }
+      }
+      resetProductForm();
       saveDb();
     }
 
@@ -157,6 +216,11 @@
       renderCart();
     }
 
+    function removeFromCart(pid) {
+      cart = cart.filter(x => x.id !== pid);
+      renderCart();
+    }
+
     function clearCart() { cart = []; renderCart(); }
 
     function checkout() {
@@ -169,10 +233,31 @@
         total += item.price * item.qty;
         profit += (item.price - item.cost) * item.qty;
       }
-      db.orders.unshift({ id: 'DH' + Date.now().toString().slice(-6), time: new Date().toLocaleString('vi-VN'), items: cart, total, profit });
+      db.orders.unshift({
+        id: 'DH' + Date.now().toString().slice(-6),
+        time: new Date().toLocaleString('vi-VN'),
+        items: cart.map(i => ({ ...i })),
+        total,
+        profit,
+        status: 'active'
+      });
       cart = [];
       saveDb();
       alert('Đã lưu đơn hàng.');
+    }
+
+    function cancelOrder(orderId) {
+      const order = db.orders.find(o => o.id === orderId);
+      if (!order || order.status === 'cancelled') return;
+      if (!confirm(`Hủy đơn ${order.id} (${fmt(order.total)}) và hoàn lại tồn kho?`)) return;
+
+      for (const item of order.items) {
+        const p = db.products.find(x => x.id === item.id);
+        if (p) p.stock += item.qty;
+      }
+      order.status = 'cancelled';
+      order.cancelledAt = new Date().toLocaleString('vi-VN');
+      saveDb();
     }
 
     function renderCart() {
@@ -181,32 +266,108 @@
       const count = cart.reduce((s, i) => s + i.qty, 0);
       document.getElementById('cart-count').textContent = count + ' món';
       document.getElementById('cart-total').textContent = fmt(total);
-      el.innerHTML = cart.length ? cart.map(i => `<div class="row"><div>${i.name} <span class="muted">x${i.qty}</span></div><strong>${fmt(i.price*i.qty)}</strong></div>`).join('') : '<div class="muted">Chưa có sản phẩm.</div>';
+      el.innerHTML = cart.length ? cart.map(i => `
+        <div class="row">
+          <div>${i.name} <span class="muted">x${i.qty}</span></div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong>${fmt(i.price*i.qty)}</strong>
+            <button class="err sm" onclick="removeFromCart('${i.id}')">Xóa</button>
+          </div>
+        </div>
+      `).join('') : '<div class="muted">Chưa có sản phẩm.</div>';
     }
 
     function renderAll() {
       const sel = document.getElementById('pos-product');
       sel.innerHTML = db.products.map(p => `<option value="${p.id}">${p.name} (${fmt(p.price)} | Tồn: ${p.stock})</option>`).join('');
 
-      document.getElementById('product-list').innerHTML = db.products.map(p =>
-        `<div class="row"><div><strong>${p.name}</strong><div class="muted">SKU: ${p.sku || '-'} · Vốn: ${fmt(p.cost)} · Tồn: ${p.stock}</div></div><strong>${fmt(p.price)}</strong></div>`
-      ).join('') || '<div class="muted">Chưa có sản phẩm.</div>';
+      document.getElementById('product-list').innerHTML = db.products.map(p => `
+        <div class="row" style="align-items:flex-start;">
+          <div>
+            <strong>${p.name}</strong>
+            <div class="muted">SKU: ${p.sku || '-'} · Vốn: ${fmt(p.cost)} · Tồn: ${p.stock}</div>
+            <div class="actions">
+              <button class="sec sm" onclick="editProduct('${p.id}')">Sửa</button>
+              <button class="err sm" onclick="deleteProduct('${p.id}')">Xóa</button>
+            </div>
+          </div>
+          <strong>${fmt(p.price)}</strong>
+        </div>
+      `).join('') || '<div class="muted">Chưa có sản phẩm.</div>';
 
-      document.getElementById('order-list').innerHTML = db.orders.map(o =>
-        `<div class="row"><div><strong>${o.id}</strong><div class="muted">${o.time} · ${o.items.map(i => i.name + ' x' + i.qty).join(', ')}</div></div><strong>${fmt(o.total)}</strong></div>`
-      ).join('') || '<div class="muted">Chưa có đơn hàng.</div>';
+      document.getElementById('order-list').innerHTML = db.orders.map(o => {
+        const isCancelled = o.status === 'cancelled';
+        return `
+        <div class="row" style="align-items:flex-start;">
+          <div class="${isCancelled ? 'cancelled' : ''}">
+            <strong>${o.id}</strong> ${isCancelled ? '<span class="badge err">Đã hủy</span>' : ''}
+            <div class="muted">${o.time} · ${o.items.map(i => i.name + ' x' + i.qty).join(', ')}</div>
+            ${isCancelled ? `<div class="muted">Hủy lúc: ${o.cancelledAt || '-'}</div>` : `<div class="actions"><button class="warn sm" onclick="cancelOrder('${o.id}')">Hủy đơn</button></div>`}
+          </div>
+          <strong class="${isCancelled ? 'cancelled' : ''}">${fmt(o.total)}</strong>
+        </div>`;
+      }).join('') || '<div class="muted">Chưa có đơn hàng.</div>';
 
-      const rev = db.orders.reduce((s, o) => s + o.total, 0);
-      const profit = db.orders.reduce((s, o) => s + o.profit, 0);
+      const activeOrders = db.orders.filter(o => o.status !== 'cancelled');
+      const rev = activeOrders.reduce((s, o) => s + o.total, 0);
+      const profit = activeOrders.reduce((s, o) => s + o.profit, 0);
       document.getElementById('r-rev').textContent = fmt(rev);
       document.getElementById('r-profit').textContent = fmt(profit);
       renderCart();
     }
 
+    function csvCell(val) {
+      const s = String(val ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    function exportOrdersCSV() {
+      const sep = ';';
+      const header = ['Mã đơn', 'Thời gian', 'Trạng thái', 'Chi tiết sản phẩm', 'Tổng tiền (đ)', 'Lợi nhuận gộp (đ)'].map(csvCell).join(sep);
+      const rows = db.orders.map(o => [
+        o.id,
+        o.time,
+        o.status === 'cancelled' ? 'Đã hủy' : 'Hoàn tất',
+        o.items.map(i => `${i.name} x${i.qty}`).join(' | '),
+        o.total,
+        o.profit
+      ].map(csvCell).join(sep));
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadFile(`pos-don-hang-${stamp}.csv`, '﻿' + [header, ...rows].join('
+'), 'text/csv;charset=utf-8;');
+    }
+
+    function exportProductsCSV() {
+      const sep = ';';
+      const header = ['Tên sản phẩm', 'Mã SKU', 'Giá vốn (đ)', 'Giá bán (đ)', 'Tồn kho'].map(csvCell).join(sep);
+      const rows = db.products.map(p => [
+        p.name,
+        p.sku || '',
+        p.cost,
+        p.price,
+        p.stock
+      ].map(csvCell).join(sep));
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadFile(`pos-ton-kho-${stamp}.csv`, '﻿' + [header, ...rows].join('
+'), 'text/csv;charset=utf-8;');
+    }
+
     function buildBackupPayload() {
       return {
         app: 'pos_mini_android',
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         products: db.products,
         orders: db.orders
@@ -217,17 +378,7 @@
       const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
       const filename = `pos-backup-${stamp}.json`;
       const jsonStr = JSON.stringify(buildBackupPayload(), null, 2);
-      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
-
+      downloadFile(filename, jsonStr, 'application/json;charset=utf-8');
       document.getElementById('backup-box').value = jsonStr;
       setStatus(`Đã tải ${filename}`);
     }
@@ -248,6 +399,7 @@
 
       db = { products: parsed.products, orders: parsed.orders };
       cart = [];
+      resetProductForm();
       saveDb();
       setStatus(`Đã khôi phục từ ${sourceLabel}.`);
       alert('Đã khôi phục dữ liệu.');
